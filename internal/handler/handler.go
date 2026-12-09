@@ -5,19 +5,21 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/example/sqlforge/internal/db"
 )
 
 type Service struct {
-	loader *db.Loader
-	dbURL  string
-	tmpl   *template.Template
+	loader   *db.Loader
+	dbURL    string
+	tmpl     *template.Template
+	reporter *Reporter
 }
 
 func New(dbURL string) *Service {
-	s := &Service{dbURL: dbURL}
+	s := &Service{dbURL: dbURL, reporter: NewReporter(os.Getenv("DISCORD_WEBHOOK_URL"))}
 	s.tmpl = template.Must(template.New("explorer").Parse(explorerHTML))
 	return s
 }

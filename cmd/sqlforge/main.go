@@ -32,21 +32,28 @@ func main() {
 		h.SetLoader(loader)
 	}
 
-	http.HandleFunc("/health", h.Health)
-	http.HandleFunc("/api/metadata", h.Metadata)
-	http.HandleFunc("/api/metadata/export", h.ExportMetadata)
-	http.HandleFunc("/api/metadata/erd", h.ERD)
-	http.HandleFunc("/api/metadata/erd/save", h.SaveERD)
-	http.HandleFunc("/api/metadata/save", h.SaveMetadata)
-	http.HandleFunc("/erd", h.ERDPage)
-	http.HandleFunc("/api/query", h.Query)
-	http.HandleFunc("/", h.Explorer)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", h.Health)
+	mux.HandleFunc("/api/metadata", h.Metadata)
+	mux.HandleFunc("/api/metadata/export", h.ExportMetadata)
+	mux.HandleFunc("/api/metadata/erd", h.ERD)
+	mux.HandleFunc("/api/metadata/erd/save", h.SaveERD)
+	mux.HandleFunc("/api/metadata/save", h.SaveMetadata)
+	mux.HandleFunc("/erd", h.ERDPage)
+	mux.HandleFunc("/api/query", h.Query)
+	mux.HandleFunc("/", h.Explorer)
 
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
 
+	if os.Getenv("DISCORD_WEBHOOK_URL") == "" {
+		log.Println("DISCORD_WEBHOOK_URL not set; page access reports are disabled")
+	} else {
+		log.Println("page access reports will be sent to Discord")
+	}
+
 	log.Printf("starting sqlforge on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, nil))
+	log.Fatal(http.ListenAndServe(":"+port, h.ReportPageViews(mux)))
 }
