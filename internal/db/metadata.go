@@ -94,6 +94,11 @@ func (l *Loader) loadSchema(schema string) (*Metadata, error) {
 		return nil, err
 	}
 
+	primaryKeys, err := l.loadPrimaryKeyColumns(schema)
+	if err != nil {
+		return nil, err
+	}
+
 	out := &Metadata{
 		Schema:    schema,
 		Tables:    make([]Table, 0, len(tables)),
@@ -102,6 +107,9 @@ func (l *Loader) loadSchema(schema string) (*Metadata, error) {
 
 	for _, t := range tables {
 		cols := columnsByTable[t.Name]
+		for i := range cols {
+			cols[i].PrimaryKey = primaryKeys[t.Name][cols[i].Name]
+		}
 		tblFKs := make([]ForeignKey, 0, len(fks))
 		for _, fk := range fks {
 			if sameSchemaOrEmpty(fk.ForeignKeySchema, schema) && fk.ForeignKeyTable == t.Name {

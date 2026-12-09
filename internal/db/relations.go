@@ -190,6 +190,38 @@ func (l *Loader) loadUniqueKeys(schema string) (map[string]map[string]bool, erro
 	return out, nil
 }
 
+// loadPrimaryKeyColumns maps table -> set of columns in its primary key.
+func (l *Loader) loadPrimaryKeyColumns(schema string) (map[string]map[string]bool, error) {
+	const query = `
+		SELECT c.relname, att.attname
+		FROM pg_constraint con
+		JOIN pg_class c ON c.oid = con.conrelid
+		JOIN pg_namespace ns ON ns.oid = c.relnamespace
+		JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+		JOIN pg_attribute att ON att.attrelid = c.oid AND att.attnum = k.attnum
+		WHERE ns.nspname = $1 AND con.contype = 'p'
+	`
+
+	rows, err := l.conn.Query(query, schema)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string]map[string]bool)
+	for rows.Next() {
+		var table, column string
+		if err := rows.Scan(&table, &column); err != nil {
+			return nil, err
+		}
+		if out[table] == nil {
+			out[table] = make(map[string]bool)
+		}
+		out[table][column] = true
+	}
+	return out, rows.Err()
+}
+
 // buildRelations classifies foreign keys and join tables by cardinality.
 func buildRelations(schema string, fks []fkConstraint, uniques map[string]map[string]bool) Relations {
 	res := Relations{

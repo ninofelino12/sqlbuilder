@@ -7,10 +7,11 @@ type Schema struct {
 
 // Column represents a table column.
 type Column struct {
-	Name    string  `json:"name"`
-	Type    string  `json:"type"`
-	NotNull bool    `json:"not_null"`
-	Default *string `json:"default,omitempty"`
+	Name       string  `json:"name"`
+	Type       string  `json:"type"`
+	NotNull    bool    `json:"not_null"`
+	PrimaryKey bool    `json:"primary_key"`
+	Default    *string `json:"default,omitempty"`
 }
 
 // ForeignKey represents a foreign key relationship.

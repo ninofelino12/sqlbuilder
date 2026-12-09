@@ -377,6 +377,11 @@ const explorerHTML = `{{define "explorer"}}
       <a id="exportSql" href="/api/metadata/export?format=sql&download=1">SQL</a> ·
       <a id="exportJson" href="/api/metadata/export?format=json&download=1">JSON</a> ·
       <a href="/api/metadata/export?format=markdown">all schemas</a>
+      · <a id="erdLink" href="/erd?schema=public">ERD diagram</a>
+    </p>
+    <p class="small">
+      <button id="saveMetadataBtn" type="button">Save metadata to tools</button>
+      <span id="saveMetadataStatus"></span>
     </p>
   </div>
 
@@ -444,6 +449,10 @@ const explorerHTML = `{{define "explorer"}}
         const format = suffix === 'Md' ? 'markdown' : suffix.toLowerCase();
         el.href = '/api/metadata/export?format=' + format + '&download=1&schema=' + encodeURIComponent(schema);
       });
+      const erdLink = document.getElementById('erdLink');
+      if (erdLink) {
+        erdLink.href = '/erd?schema=' + encodeURIComponent(schema);
+      }
     }
 
     let metadata = {};
@@ -696,6 +705,30 @@ const explorerHTML = `{{define "explorer"}}
         statusBox.textContent = 'Query error: ' + err.message;
         statusBox.classList.remove('hidden');
         sqlBox.textContent = 'Query failed.';
+      }
+    });
+
+    const saveMetadataBtn = document.getElementById('saveMetadataBtn');
+    const saveMetadataStatus = document.getElementById('saveMetadataStatus');
+
+    saveMetadataBtn.addEventListener('click', async function() {
+      const schema = schemaSelect.value;
+      saveMetadataBtn.disabled = true;
+      saveMetadataStatus.textContent = 'Saving...';
+      saveMetadataStatus.classList.remove('error');
+      try {
+        const res = await fetch('/api/metadata/save?schema=' + encodeURIComponent(schema), { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || ('HTTP ' + res.status));
+        }
+        saveMetadataStatus.textContent = 'Saved to ' + data.table + ' (id ' + data.id + ', ' + data.table_count + ' tables)';
+        loadMetadata(false);
+      } catch (err) {
+        saveMetadataStatus.textContent = 'Save failed: ' + err.message;
+        saveMetadataStatus.classList.add('error');
+      } finally {
+        saveMetadataBtn.disabled = false;
       }
     });
 
