@@ -36,11 +36,13 @@ func main() {
 	mux.HandleFunc("/health", h.Health)
 	mux.HandleFunc("/api/metadata", h.Metadata)
 	mux.HandleFunc("/api/metadata/export", h.ExportMetadata)
+	mux.HandleFunc("/api/metadata/one-to-many", h.OneToMany)
 	mux.HandleFunc("/api/metadata/erd", h.ERD)
 	mux.HandleFunc("/api/metadata/erd/save", h.SaveERD)
 	mux.HandleFunc("/api/metadata/save", h.SaveMetadata)
 	mux.HandleFunc("/erd", h.ERDPage)
 	mux.HandleFunc("/api/query", h.Query)
+	mux.HandleFunc("/api/docs", h.APIDocs)
 	mux.HandleFunc("/", h.Explorer)
 
 	port := os.Getenv("PORT")
