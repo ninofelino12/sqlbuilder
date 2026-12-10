@@ -9,3 +9,5 @@
 # Tooling
 .freebuff/
 *.log
+.vercel
+.env*
