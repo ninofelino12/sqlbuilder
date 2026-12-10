@@ -53,6 +53,10 @@ func (s *Service) SaveERD(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
+	if !s.snapshotWritesEnabled {
+		http.Error(w, `{"error":"snapshot writes are disabled"}`, http.StatusForbidden)
+		return
+	}
 	if s.loader == nil {
 		http.Error(w, `{"error":"database not configured"}`, http.StatusServiceUnavailable)
 		return

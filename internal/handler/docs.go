@@ -305,7 +305,7 @@ opts.rows.forEach(function (row) {
 			Method:      "POST",
 			Path:        "/api/metadata/erd/save",
 			Title:       "Simpan ERD ke tools.erd-diagram",
-			Description: "Hasilkan diagram Mermaid untuk satu skema lalu simpan sebagai baris baru di tools.\"erd-diagram\" (skema dan tabel dibuat otomatis bila belum ada). Mengembalikan id baris yang dibuat.",
+			Description: "Hasilkan diagram Mermaid untuk satu skema lalu simpan sebagai baris baru di tools.\"erd-diagram\". Endpoint ini dinonaktifkan kecuali ENABLE_SNAPSHOT_WRITES=true; tabel penyimpanan dibuat saat pertama kali dipakai.",
 			Params: []apiParam{
 				{Name: "schema", In: "query", Default: "public", Description: "Skema yang digambar dan disimpan."},
 			},
@@ -324,7 +324,7 @@ opts.rows.forEach(function (row) {
 			Method:      "POST",
 			Path:        "/api/metadata/save",
 			Title:       "Simpan metadata ke tools.metadata",
-			Description: "Simpan snapshot JSON metadata satu skema sebagai baris baru di tools.metadata (schema_name, table_count, payload jsonb). Skema dan tabel dibuat otomatis bila belum ada; setelah menyimpan, cache metadata dibersihkan.",
+			Description: "Simpan snapshot JSON metadata satu skema sebagai baris baru di tools.metadata (schema_name, table_count, payload jsonb). Endpoint ini dinonaktifkan kecuali ENABLE_SNAPSHOT_WRITES=true; tabel penyimpanan dibuat saat pertama kali dipakai.",
 			Params: []apiParam{
 				{Name: "schema", In: "query", Default: "public", Description: "Skema yang snapshot-nya disimpan."},
 			},
@@ -344,14 +344,14 @@ opts.rows.forEach(function (row) {
 			Method:      "POST",
 			Path:        "/api/query",
 			Title:       "Jalankan query read-only",
-			Description: "Satu-satunya endpoint data: server membangun SELECT dari body JSON. Identifier (skema, tabel, kolom, alias) divalidasi dan di-quote; semua nilai filter dikirim sebagai bind parameter ($1, $2, ...), jadi tidak ada SQL injection lewat nilai. Klien tidak pernah mengirim SQL mentah. Respons berisi SQL yang dihasilkan, bind_params, rows, columns, dan total (bila limit > 0).",
+			Description: "Server membangun SELECT dari body JSON; tidak menerima SQL mentah. Tabel, kolom, dan FK dicocokkan dengan metadata, nilai filter memakai bind parameter, lalu SELECT dan hitung total dijalankan dalam transaksi read-only dengan timeout 15 detik. Batas body 1 MiB, 50 filter, 10 relasi, dan 100 nilai per IN list. Pagination selalu dibatasi.",
 			Params: []apiParam{
 				{Name: "schema", In: "body", Default: "\"public\" (di builder)", Description: "Skema asal tabel."},
 				{Name: "table_name", In: "body", Required: true, Description: "Tabel yang dibaca. Wajib diisi."},
 				{Name: "filters", In: "body", Description: "Array { column, op, value }. op yang valid: =, !=, >, >=, <, <=, LIKE, ILIKE, NOT LIKE, NOT ILIKE, IN, NOT IN. Untuk IN/NOT IN, value adalah array; kosong menghasilkan kondisi false yang aman."},
 				{Name: "relations", In: "body", Description: "Array { foreign_key { primary_key_schema, primary_key_table, primary_key_column, foreign_key_schema, foreign_key_table, foreign_key_column }, as } untuk LEFT JOIN ke tabel parent; as adalah alias hasil join."},
-				{Name: "limit", In: "body", Default: "0 = tanpa LIMIT", Description: "Batas baris. Jika > 0, respons menyertakan total baris yang cocok dengan filter."},
-				{Name: "offset", In: "body", Default: "0", Description: "Lewati sejumlah baris (paging bersama limit)."},
+				{Name: "limit", In: "body", Default: "100", Description: "Batas baris; nilai <= 0 memakai 100 dan maksimum 500. Respons menyertakan total baris yang cocok."},
+				{Name: "offset", In: "body", Default: "0", Description: "Lewati sejumlah baris; nilai negatif ditolak dan nilai di atas 1.000.000 dibatasi."},
 			},
 			RequestExamples: []apiExample{
 				bash("curl, query sederhana", `curl -X POST '`+defaultBaseURL+`/api/query' \

@@ -1,25 +1,33 @@
 package handler
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/ninofelino12/sqlbuilder/internal/db"
 )
 
 type Service struct {
-	loader   *db.Loader
-	dbURL    string
-	tmpl     *template.Template
-	reporter *Reporter
+	loader                *db.Loader
+	dbURL                 string
+	tmpl                  *template.Template
+	reporter              *Reporter
+	snapshotWritesEnabled bool
 }
 
 func New(dbURL string) *Service {
-	s := &Service{dbURL: dbURL, reporter: NewReporter(os.Getenv("DISCORD_WEBHOOK_URL"))}
+	s := &Service{
+		dbURL:                 dbURL,
+		reporter:              NewReporter(os.Getenv("DISCORD_WEBHOOK_URL")),
+		snapshotWritesEnabled: strings.EqualFold(os.Getenv("ENABLE_SNAPSHOT_WRITES"), "true"),
+	}
 	s.tmpl = template.Must(template.New("explorer").Parse(explorerHTML))
 	return s
 }
@@ -192,7 +200,9 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req queryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid request body"}`, http.StatusBadRequest)
 		w.Header().Set("Content-Type", "application/json")
 		return
@@ -203,9 +213,29 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		return
 	}
+	if req.Offset < 0 {
+		http.Error(w, `{"error":"offset must be non-negative"}`, http.StatusBadRequest)
+		w.Header().Set("Content-Type", "application/json")
+		return
+	}
+	if req.Schema == "" {
+		req.Schema = "public"
+	}
+	metadata, err := s.loader.MetadataForSchema(req.Schema)
+	if err != nil {
+		http.Error(w, `{"error":"unable to load schema metadata"}`, http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		return
+	}
+	if err := validateQueryMetadata(req, metadata); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, safeJSON(err.Error())), http.StatusBadRequest)
+		w.Header().Set("Content-Type", "application/json")
+		return
+	}
 
 	conn := s.loader.DB()
-	ctx := r.Context()
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
 
 	result := db.BuildReadQuery(db.ReadQueryRequest{
 		Schema:    req.Schema,
@@ -215,8 +245,20 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		Limit:     req.Limit,
 		Offset:    req.Offset,
 	})
+	if result.Query == "" {
+		http.Error(w, `{"error":"query request contains an invalid identifier, operator, or relation"}`, http.StatusBadRequest)
+		w.Header().Set("Content-Type", "application/json")
+		return
+	}
 
-	rows, err := conn.QueryContext(ctx, result.Query, result.Args...)
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		http.Error(w, `{"error":"unable to start read-only query"}`, http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		return
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, result.Query, result.Args...)
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, safeJSON(sanitize(err.Error()))), http.StatusInternalServerError)
 		w.Header().Set("Content-Type", "application/json")
@@ -254,18 +296,35 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		}
 		rowsData = append(rowsData, row)
 	}
+	if err := rows.Err(); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, safeJSON(sanitize(err.Error()))), http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		return
+	}
 
 	total := 0
-	if req.Limit > 0 && req.Offset >= 0 {
-		totalRows, err := conn.QueryContext(ctx, result.TotalSQL, result.TotalArgs...)
-		if err == nil {
-			defer totalRows.Close()
-			if totalRows.Next() {
-				err := totalRows.Scan(&total)
-				if err != nil {
-					total = -1
-				}
-			}
+	if result.Limit > 0 {
+		totalRows, err := tx.QueryContext(ctx, result.TotalSQL, result.TotalArgs...)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, safeJSON(sanitize(err.Error()))), http.StatusInternalServerError)
+			w.Header().Set("Content-Type", "application/json")
+			return
+		}
+		defer totalRows.Close()
+		if !totalRows.Next() {
+			http.Error(w, `{"error":"total-count query returned no result"}`, http.StatusInternalServerError)
+			w.Header().Set("Content-Type", "application/json")
+			return
+		}
+		if err := totalRows.Scan(&total); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, safeJSON(sanitize(err.Error()))), http.StatusInternalServerError)
+			w.Header().Set("Content-Type", "application/json")
+			return
+		}
+		if err := totalRows.Err(); err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, safeJSON(sanitize(err.Error()))), http.StatusInternalServerError)
+			w.Header().Set("Content-Type", "application/json")
+			return
 		}
 	}
 
@@ -276,9 +335,44 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		"rows":        rowsData,
 		"columns":     columns,
 		"total":       total,
-		"limit":       req.Limit,
-		"offset":      req.Offset,
+		"limit":       result.Limit,
+		"offset":      result.Offset,
 	})
+}
+
+func validateQueryMetadata(req queryRequest, metadata *db.Metadata) error {
+	var table *db.Table
+	for i := range metadata.Tables {
+		if metadata.Tables[i].Name == req.TableName {
+			table = &metadata.Tables[i]
+			break
+		}
+	}
+	if table == nil {
+		return fmt.Errorf("table is not present in the selected schema")
+	}
+	columns := make(map[string]bool, len(table.Columns))
+	for _, column := range table.Columns {
+		columns[column.Name] = true
+	}
+	for _, filter := range req.Filters {
+		if !columns[filter.Column] {
+			return fmt.Errorf("filter column is not present in the selected table")
+		}
+	}
+	for _, requested := range req.Relations {
+		matched := false
+		for _, fk := range table.ForeignKeys {
+			if fk == requested.ForeignKey {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return fmt.Errorf("relation must match a foreign key on the selected table")
+		}
+	}
+	return nil
 }
 
 func (s *Service) Explorer(w http.ResponseWriter, r *http.Request) {
@@ -539,10 +633,13 @@ const explorerHTML = `{{define "explorer"}}
     function renderRelationCheckboxes() {
       relationList.innerHTML = '';
       const tables = metadata.tables || [];
+      const table = tables.find(function(t) { return t.name === tableSelect.value; });
+      if (!table) {
+        return;
+      }
       const seen = {};
-      tables.forEach(function(t) {
-        (t.foreign_keys || []).forEach(function(fk) {
-          const key = fk.foreign_key_table + '.' + fk.foreign_key_column + '=>' + fk.primary_key_table + '.' + fk.primary_key_column;
+      (table.foreign_keys || []).forEach(function(fk) {
+          const key = fk.foreign_key_schema + '.' + fk.foreign_key_table + '.' + fk.foreign_key_column + '=>' + fk.primary_key_schema + '.' + fk.primary_key_table + '.' + fk.primary_key_column;
           if (seen[key]) {
             return;
           }
@@ -552,8 +649,10 @@ const explorerHTML = `{{define "explorer"}}
           const cb = document.createElement('input');
           cb.type = 'checkbox';
           cb.className = 'relation-check';
+          cb.dataset.fkSchema = fk.foreign_key_schema;
           cb.dataset.fkTable = fk.foreign_key_table;
           cb.dataset.fkColumn = fk.foreign_key_column;
+          cb.dataset.pkSchema = fk.primary_key_schema;
           cb.dataset.pkTable = fk.primary_key_table;
           cb.dataset.pkColumn = fk.primary_key_column;
           row.appendChild(cb);
@@ -562,9 +661,10 @@ const explorerHTML = `{{define "explorer"}}
             ' (' + fk.foreign_key_column + ' &#8594; ' + fk.primary_key_column + ')'
           ));
           relationList.appendChild(row);
-        });
       });
     }
+
+    tableSelect.addEventListener('change', renderRelationCheckboxes);
 
     document.getElementById('addFilterBtn').addEventListener('click', function() {
       const row = document.createElement('div');
@@ -669,10 +769,10 @@ const explorerHTML = `{{define "explorer"}}
       relationList.querySelectorAll('.relation-check:checked').forEach(function(cb) {
         relations.push({
           foreign_key: {
-            primary_key_schema: '',
+            primary_key_schema: cb.dataset.pkSchema,
             primary_key_table: cb.dataset.pkTable,
             primary_key_column: cb.dataset.pkColumn,
-            foreign_key_schema: '',
+            foreign_key_schema: cb.dataset.fkSchema,
             foreign_key_table: cb.dataset.fkTable,
             foreign_key_column: cb.dataset.fkColumn,
           },

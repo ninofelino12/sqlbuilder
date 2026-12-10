@@ -51,6 +51,7 @@ Buka <http://localhost:8080>. Untuk keterangan pemakaian semua endpoint beserta 
 | `DATABASE_URL` | Ya | — | DSN PostgreSQL, mis. `postgresql://user:pass@host:5432/db?sslmode=require` |
 | `PORT` | Tidak | `8080` | Port HTTP server |
 | `DISCORD_WEBHOOK_URL` | Tidak | — | Bila diisi, page view `/` dan `/erd` dilaporkan ke webhook Discord |
+| `ENABLE_SNAPSHOT_WRITES` | Tidak | `false` | Harus bernilai `true` untuk mengaktifkan endpoint simpan ERD dan metadata |
 
 Bila `DATABASE_URL` kosong, server tetap berjalan dan `/health` tetap merespons, tetapi endpoint yang membutuhkan database akan mengembalikan error.
 
@@ -58,7 +59,7 @@ Bila `DATABASE_URL` kosong, server tetap berjalan dan `/health` tetap merespons,
 
 Repo ini memakai Go runtime Vercel dengan server `net/http` yang mendengarkan port dari environment `PORT`. Entrypoint Vercel ada di `cmd/server/main.go`, salah satu path yang dikenali builder Go. File `vercel.json` menetapkan framework `go` dan build command yang menghasilkan executable `sqlforge` di root proyek. Hubungkan repo `ninofelino12/sqlbuilder` ke Vercel; Go runtime akan membaca versi dari directive `go` di `go.mod`.
 
-Tambahkan `DATABASE_URL` pada Vercel Project Settings → Environment Variables hanya jika fitur database diperlukan. `DISCORD_WEBHOOK_URL` bersifat opsional. Jangan commit nilai secret. Tanpa `DATABASE_URL`, halaman dan health check tetap berjalan, sedangkan endpoint database tidak berfungsi. **Aplikasi belum memiliki autentikasi/otorisasi; jangan hubungkan database berisi data sensitif atau membuka deployment publik dengan akses database sebelum menambahkan kontrol akses.**
+Tambahkan `DATABASE_URL` pada Vercel Project Settings → Environment Variables hanya setelah memilih database. `DISCORD_WEBHOOK_URL` bersifat opsional. Jangan commit nilai secret. Tanpa `DATABASE_URL`, halaman dan health check tetap berjalan, sedangkan endpoint database tidak berfungsi. **Aplikasi belum memiliki autentikasi/otorisasi; jangan hubungkan database berisi data sensitif atau membuka deployment publik dengan akses database sebelum menambahkan kontrol akses.** Endpoint snapshot mati secara default dan tetap memerlukan database yang punya izin tulis bila `ENABLE_SNAPSHOT_WRITES=true`.
 
 ## Endpoint
 
@@ -103,9 +104,10 @@ docs/                    dokumentasi pemakaian
 
 ## Keamanan
 
-- Hanya `SELECT` yang dibangun; tidak ada endpoint yang menerima SQL mentah dari klien.
+- Endpoint query menjalankan `SELECT` dalam transaksi PostgreSQL read-only dengan timeout 15 detik; tidak ada endpoint yang menerima SQL mentah dari klien.
 - Setiap identifier (skema, tabel, kolom, alias) divalidasi lalu di-quote; nilai selalu dikirim sebagai bind parameter (`$1`, `$2`, ...).
-- Endpoint simpan hanya menulis ke skema `tools` dengan pernyataan tetap dan parameter terikat.
+- Query hanya boleh memakai tabel, kolom, dan foreign key yang tercatat di metadata. Pagination dibatasi maksimal 500 baris per halaman, dengan batas body 1 MiB.
+- Endpoint simpan snapshot mati secara default; aktifkan hanya dengan `ENABLE_SNAPSHOT_WRITES=true`. Endpoint tersebut hanya menulis ke skema `tools` dengan pernyataan tetap dan parameter terikat.
 - `DISCORD_WEBHOOK_URL` dan `DATABASE_URL` hanya dibaca dari environment, tidak pernah ditulis ke log atau respon.
 
 ## Pengembangan

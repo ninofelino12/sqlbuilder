@@ -37,9 +37,10 @@ func TestBuildReadQueryUsesBindParameters(t *testing.T) {
 func TestBuildReadQueryQuotesIdentifiersAndAliases(t *testing.T) {
 	result := BuildReadQuery(ReadQueryRequest{
 		Schema: "odd-schema",
-		Table:  "order-items",
+		Table:  "line-items",
 		Relations: []RelationRequest{{
 			FK: ForeignKey{
+				ForeignKeySchema: "odd-schema",
 				ForeignKeyTable:  "line-items",
 				ForeignKeyColumn: "product-id",
 				PrimaryKeySchema: "catalog",
@@ -49,19 +50,37 @@ func TestBuildReadQueryQuotesIdentifiersAndAliases(t *testing.T) {
 			As: "p",
 		}},
 	})
-	for _, want := range []string{`"odd-schema"."order-items"`, `LEFT JOIN "catalog"."products" AS "p"`, `"p"."id" = "t"."product-id"`} {
+	for _, want := range []string{`"odd-schema"."line-items"`, `LEFT JOIN "catalog"."products" AS "p"`, `"p"."id" = "t"."product-id"`} {
 		if !strings.Contains(result.Query, want) {
 			t.Errorf("query %q does not contain %q", result.Query, want)
 		}
 	}
 }
 
-func TestBuildReadQueryRejectsInvalidTableAndClampsNoPagination(t *testing.T) {
+func TestBuildReadQueryRejectsInvalidTableAndBoundsPagination(t *testing.T) {
 	if got := BuildReadQuery(ReadQueryRequest{Schema: "public", Table: "users; DROP TABLE users"}); got.Query != "" {
 		t.Fatalf("invalid table produced query: %s", got.Query)
 	}
 	result := BuildReadQuery(ReadQueryRequest{Table: "users", Limit: -1, Offset: -1})
-	if strings.Contains(result.Query, "LIMIT") || strings.Contains(result.Query, "OFFSET") {
-		t.Fatalf("unexpected pagination in query: %s", result.Query)
+	if !strings.Contains(result.Query, "LIMIT $1 OFFSET $2") {
+		t.Fatalf("query is not bounded: %s", result.Query)
+	}
+	if result.Limit != DefaultReadLimit || result.Offset != 0 {
+		t.Fatalf("pagination = (%d, %d), want (%d, 0)", result.Limit, result.Offset, DefaultReadLimit)
+	}
+	result = BuildReadQuery(ReadQueryRequest{Table: "users", Limit: MaxReadLimit + 50, Offset: MaxReadOffset + 1})
+	if result.Limit != MaxReadLimit || result.Offset != MaxReadOffset {
+		t.Fatalf("pagination caps = (%d, %d), want (%d, %d)", result.Limit, result.Offset, MaxReadLimit, MaxReadOffset)
+	}
+}
+
+func TestBuildReadQueryRejectsInvalidFilterAndRelation(t *testing.T) {
+	if got := BuildReadQuery(ReadQueryRequest{Table: "users", Filters: []FilterRequest{{Column: "id", Op: "; DROP", Value: 1}}}); got.Query != "" {
+		t.Fatalf("invalid operator produced query: %s", got.Query)
+	}
+	if got := BuildReadQuery(ReadQueryRequest{Table: "users", Relations: []RelationRequest{{FK: ForeignKey{
+		ForeignKeyTable: "other", ForeignKeyColumn: "user_id", PrimaryKeyTable: "users", PrimaryKeyColumn: "id",
+	}}}}); got.Query != "" {
+		t.Fatalf("unrelated foreign key produced query: %s", got.Query)
 	}
 }
