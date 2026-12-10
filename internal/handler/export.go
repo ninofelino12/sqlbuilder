@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/example/sqlforge/internal/db"
+	"github.com/ninofelino12/sqlbuilder/internal/db"
 )
 
 // exportMarkdown renders metadata as a readable Markdown document.

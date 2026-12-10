@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/example/sqlforge/internal/db"
+	"github.com/ninofelino12/sqlbuilder/internal/db"
 )
 
 type Service struct {

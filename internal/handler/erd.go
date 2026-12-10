@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/example/sqlforge/internal/db"
+	"github.com/ninofelino12/sqlbuilder/internal/db"
 )
 
 // ERD returns the Mermaid ER diagram for one schema as plain text.

@@ -6,9 +6,9 @@ import (
 	"os"
 
 	"database/sql"
-	"github.com/example/sqlforge/internal/db"
-	"github.com/example/sqlforge/internal/handler"
 	_ "github.com/lib/pq"
+	"github.com/ninofelino12/sqlbuilder/internal/db"
+	"github.com/ninofelino12/sqlbuilder/internal/handler"
 )
 
 func main() {

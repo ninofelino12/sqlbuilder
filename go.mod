@@ -1,4 +1,4 @@
-module github.com/example/sqlforge
+module github.com/ninofelino12/sqlbuilder
 
 go 1.25.0
 

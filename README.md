@@ -54,6 +54,12 @@ Buka <http://localhost:8080>. Untuk keterangan pemakaian semua endpoint beserta 
 
 Bila `DATABASE_URL` kosong, server tetap berjalan dan `/health` tetap merespons, tetapi endpoint yang membutuhkan database akan mengembalikan error.
 
+## Deploy ke Vercel
+
+Repo ini memakai Go runtime Vercel dengan server `net/http` yang mendengarkan port dari environment `PORT`. File `vercel.json` menetapkan framework `go` dan build command yang menghasilkan executable `sqlforge` di root proyek. Hubungkan repo `ninofelino12/sqlbuilder` ke Vercel; Go runtime akan membaca versi dari directive `go` di `go.mod`.
+
+Tambahkan `DATABASE_URL` pada Vercel Project Settings → Environment Variables hanya jika fitur database diperlukan. `DISCORD_WEBHOOK_URL` bersifat opsional. Jangan commit nilai secret. Tanpa `DATABASE_URL`, halaman dan health check tetap berjalan, sedangkan endpoint database tidak berfungsi. **Aplikasi belum memiliki autentikasi/otorisasi; jangan hubungkan database berisi data sensitif atau membuka deployment publik dengan akses database sebelum menambahkan kontrol akses.**
+
 ## Endpoint
 
 | Method | Path | Fungsi |
