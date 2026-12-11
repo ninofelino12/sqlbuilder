@@ -279,6 +279,49 @@ Catatan:
 - Tabel join yang terdeteksi many-to-many tidak muncul di sini; relasinya tersedia pada `many_to_many` di `/api/metadata`.
 - Bila `schema` tidak ada atau tidak punya relasi, respons berisi `"count": 0` dan `"tables": []` dengan status 200.
 
+### `GET /api/one-to-many/data`
+
+Mengambil baris tabel child untuk satu baris parent. Endpoint ini hanya membaca data: tidak tersedia `POST`, `PUT`, `PATCH`, atau `DELETE`, dan tidak memerlukan Bearer API key. Pemilihan tabel dan foreign key harus cocok dengan relasi one-to-many yang benar-benar tercatat pada metadata database; nilai `parent_id` dikirim sebagai bind parameter, bukan dirangkai ke SQL.
+
+**Perhatian:** tanpa autentikasi, siapa pun yang dapat menjangkau server dan mengetahui ID parent dapat membaca baris child yang diminta. Endpoint ini mengembalikan semua kolom child. CORS untuk browser lintas domain belum dibuka; origin aplikasi perlu ditentukan terlebih dahulu. Pemanggilan server-to-server tidak bergantung pada CORS.
+
+| Parameter | Wajib | Default | Keterangan |
+|---|---:|---|---|
+| `schema` | Tidak | `public` | Skema tabel child. |
+| `parent_schema` | Tidak | Sama dengan `schema` | Skema tabel parent. |
+| `parent_table` | Ya | — | Nama persis tabel parent. |
+| `child_table` | Ya | — | Nama persis tabel child. |
+| `foreign_key` | Ya | — | Nama kolom FK tunggal di child; diperlukan bila ada beberapa relasi menuju parent yang sama. |
+| `parent_id` | Ya | — | Nilai parent yang dicari. Foreign key komposit belum didukung oleh endpoint ini. |
+| `limit` | Tidak | `100` | Batas 1–500 baris. |
+| `offset` | Tidak | `0` | Batas 0–1.000.000. |
+
+Contoh untuk membaca item transaksi dengan `transactions.id = 42`:
+
+```bash
+curl 'http://localhost:8080/api/one-to-many/data?schema=public&parent_table=transactions&child_table=transaction_items&foreign_key=transaction_id&parent_id=42&limit=100&offset=0'
+```
+
+Contoh JavaScript:
+
+```js
+const params = new URLSearchParams({
+  schema: 'public',
+  parent_table: 'transactions',
+  child_table: 'transaction_items',
+  foreign_key: 'transaction_id',
+  parent_id: '42',
+  limit: '100',
+  offset: '0',
+});
+const response = await fetch('https://HOST-SQL-FORGE/api/one-to-many/data?' + params);
+if (!response.ok) throw new Error('HTTP ' + response.status);
+const result = await response.json();
+console.log(result.rows);
+```
+
+`count` adalah jumlah baris pada halaman saat ini (bukan total semua halaman). Respons tidak mengembalikan SQL maupun nilai bind. Request selain `GET` ditolak dengan status `405`; relasi yang tidak cocok dengan foreign key terdaftar ditolak dengan status `400`.
+
 ## 5. API query read-only
 
 ### `POST /api/query`

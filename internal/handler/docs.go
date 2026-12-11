@@ -222,8 +222,8 @@ opts.rows.forEach(function (row) {
 });`),
 			},
 			Response: sample("json", `{
-  "schema": "public",
-  "table": "transaction_items",
+	"schema": "public",
+	"table": "transaction_items",
   "count": 2,
   "tables": [
     {
@@ -253,8 +253,40 @@ opts.rows.forEach(function (row) {
           "parent_columns": ["id"]
         }
       ]
-    }
-  ]
+	}
+}
+}`),
+		},
+		{
+			Method:      "GET",
+			Path:        "/api/one-to-many/data",
+			Title:       "Baca baris child berdasarkan parent",
+			Description: "Mengembalikan baris child untuk satu parent melalui relasi one-to-many yang cocok dengan foreign key nyata pada metadata database. Endpoint hanya menerima GET, tidak memakai Bearer API key, tidak menerima SQL mentah, dan tidak dapat membuat, mengubah, atau menghapus data. Karena tidak ada autentikasi, pemanggil mana pun yang dapat menjangkau server bisa membaca baris yang diminta; CORS browser lintas domain belum diaktifkan sampai origin diberikan.",
+			Params: []apiParam{
+				{Name: "schema", In: "query", Default: "public", Description: "Skema tabel child."},
+				{Name: "parent_schema", In: "query", Default: "schema", Description: "Skema tabel parent; default mengikuti schema."},
+				{Name: "parent_table", In: "query", Required: true, Description: "Nama persis tabel parent."},
+				{Name: "child_table", In: "query", Required: true, Description: "Nama persis tabel child."},
+				{Name: "foreign_key", In: "query", Required: true, Description: "Nama kolom FK tunggal di tabel child yang menunjuk ke parent; wajib untuk membedakan relasi yang punya beberapa FK ke parent yang sama."},
+				{Name: "parent_id", In: "query", Required: true, Description: "Nilai kolom parent yang direferensikan. Nilai dikirim sebagai bind parameter."},
+				{Name: "limit", In: "query", Default: "100", Description: "Jumlah maksimum baris, antara 1 dan 500."},
+				{Name: "offset", In: "query", Default: "0", Description: "Baris yang dilewati, antara 0 dan 1.000.000."},
+			},
+			RequestExamples: []apiExample{
+				bash("curl, child transaksi untuk parent tertentu", "curl '"+defaultBaseURL+"/api/one-to-many/data?schema=public&parent_table=transactions&child_table=transaction_items&foreign_key=transaction_id&parent_id=42&limit=100&offset=0'"),
+				js("JavaScript (fetch)", "const params = new URLSearchParams({\n  schema: 'public',\n  parent_table: 'transactions',\n  child_table: 'transaction_items',\n  foreign_key: 'transaction_id',\n  parent_id: '42',\n  limit: '100',\n  offset: '0'\n});\nconst res = await fetch('"+defaultBaseURL+"/api/one-to-many/data?' + params);\nif (!res.ok) throw new Error('HTTP ' + res.status);\nconst data = await res.json();\nconsole.log(data.rows);"),
+			},
+			Response: sample("json", `{
+	"schema": "public",
+	"parent_schema": "public",
+	"parent_table": "transactions",
+	"child_table": "transaction_items",
+	"foreign_key": "transaction_id",
+	"parent_id": "42",
+	"limit": 100,
+	"offset": 0,
+	"count": 1,
+	"rows": [{ "id": 73, "transaction_id": 42, "product_id": 8, "quantity": 2 }]
 }`),
 		},
 		{

@@ -39,6 +39,7 @@ func Run() error {
 	mux.HandleFunc("/api/metadata", h.Metadata)
 	mux.HandleFunc("/api/metadata/export", h.ExportMetadata)
 	mux.HandleFunc("/api/metadata/one-to-many", h.OneToMany)
+	mux.HandleFunc("/api/one-to-many/data", h.OneToManyData)
 	mux.HandleFunc("/api/metadata/erd", h.ERD)
 	mux.HandleFunc("/api/metadata/erd/save", h.SaveERD)
 	mux.HandleFunc("/api/metadata/save", h.SaveMetadata)
